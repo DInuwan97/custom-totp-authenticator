@@ -17,26 +17,11 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 /**
- * Authenticator of TOTP.
- *
- * @since 2.0.3
+ * Authenticator of OBTOTP.
  */
 public class OBTOTPAuthenticator extends TOTPAuthenticator {
 
-    private static final long serialVersionUID = 2009231028659744926L;
     private static final Log log = LogFactory.getLog(OBTOTPAuthenticator.class);
-
-    /**
-     * Check whether token or action are in request.
-     *
-     * @param request The http servlet request
-     * @return true, if token or action are not null
-     */
-    @Override
-    public boolean canHandle(HttpServletRequest request) {
-        String enableTOTP = request.getParameter(OBTOTPAuthenticatorConstants.ENABLE_TOTP);
-        return (enableTOTP != null && enableTOTP.equals("false"));
-    }
 
     /**
      * This method is overridden to check additional condition like whether request is having ENABLE_TOTP as false
@@ -46,14 +31,15 @@ public class OBTOTPAuthenticator extends TOTPAuthenticator {
      * @param context  AuthenticationContext
      * @return AuthenticatorFlowStatus
      * @throws AuthenticationFailedException User tenant domain mismatch
+     * @throws LogoutFailedException         Error while checking logout request
      */
     @Override
     public AuthenticatorFlowStatus process(HttpServletRequest request, HttpServletResponse response,
                                            AuthenticationContext context)
             throws AuthenticationFailedException, LogoutFailedException {
 
-        if(StringUtils.isNotEmpty(request.getParameter(OBTOTPAuthenticatorConstants.ENABLE_TOTP))
-                && request.getParameter(OBTOTPAuthenticatorConstants.ENABLE_TOTP).equals("false")){
+        if(StringUtils.isNotEmpty(request.getParameter(OBTOTPAuthenticatorConstants.ENABLE_TOTP)) &&
+                !Boolean.parseBoolean(request.getParameter(OBTOTPAuthenticatorConstants.ENABLE_TOTP))){
             if (log.isDebugEnabled()) {
                 log.debug("TOTP Onboarding Cancel flow initiated for user : "
                         +context.getLastAuthenticatedUser().getUserName());
@@ -69,13 +55,25 @@ public class OBTOTPAuthenticator extends TOTPAuthenticator {
      * Skip the TOTP Authenticator
      *
      */
-    private void skipTOTPSetup(AuthenticationContext context){
-        AuthenticatedUser authenticatedUser = (AuthenticatedUser)
-                context.getProperty(OBTOTPAuthenticatorConstants.AUTHENTICATED_USER);
+    private void skipTOTPSetup(AuthenticationContext context) throws AuthenticationFailedException {
+
         if (log.isDebugEnabled()) {
             log.debug("Skipping TOTP Onboarding");
         }
+        AuthenticatedUser authenticatedUser = (AuthenticatedUser) context.getProperty
+                (OBTOTPAuthenticatorConstants.AUTHENTICATED_USER);
+        if(authenticatedUser == null){
+            throw new AuthenticationFailedException("Authenticated user is null while skipping TOTP onboarding");
+        }
+        if (context.getSequenceConfig() == null || context.getSequenceConfig().getStepMap() == null) {
+            throw new AuthenticationFailedException("Sequence configuration is not properly initialized");
+        }
+
         StepConfig stepConfig = context.getSequenceConfig().getStepMap().get(context.getCurrentStep() - 1);
+        if (stepConfig == null) {
+            throw new AuthenticationFailedException("StepConfig is null for step: " + (context.getCurrentStep() - 1));
+        }
+
         if (stepConfig.getAuthenticatedAutenticator().getApplicationAuthenticator() instanceof
                 LocalApplicationAuthenticator) {
             if (log.isDebugEnabled()) {
